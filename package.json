@@ -1,6 +1,7 @@
 {
   "name": "tictactoe-backend",
   "version": "1.0.0",
+  "private": true,
   "description": "Real-time Tic Tac Toe backend",
   "main": "server.js",
   "scripts": {
