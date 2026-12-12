@@ -168,10 +168,11 @@ app.get('/api/public-info', async (req, res) => {
 
 app.post('/api/feedback', async (req, res) => {
   if (!pool) return res.status(503).json({ error: 'Database not configured' });
-  const playerName = (req.body.playerName || 'Anonymous').toString().trim().slice(0, 30) || 'Anonymous';
+  const playerName = (req.body.playerName || '').toString().trim().slice(0, 30);
   const email = (req.body.email || '').toString().trim().slice(0, 100);
   const message = (req.body.message || '').toString().trim().slice(0, 500);
 
+  if (!playerName) return res.status(400).json({ error: 'Name is required.' });
   if (!message) return res.status(400).json({ error: 'Feedback message is required.' });
 
   try {
