@@ -14,7 +14,6 @@ const io = new Server(server, {
 });
 
 // --- PostgreSQL (Neon) Setup ---
-// Strip channel_binding=require if present so node-postgres connects smoothly
 const rawDbUrl = process.env.DATABASE_URL || '';
 const cleanDbUrl = rawDbUrl.replace(/([?&])channel_binding=require(&?)/, (_, p1, p2) => (p2 ? p1 : ''));
 
@@ -64,9 +63,15 @@ async function initDB() {
     CREATE TABLE IF NOT EXISTS feedback (
       id SERIAL PRIMARY KEY,
       player_name TEXT NOT NULL,
+      email TEXT DEFAULT '',
       message TEXT NOT NULL,
       created_at TIMESTAMPTZ DEFAULT NOW()
     );
+  `);
+
+  // Safe migration for existing databases
+  await pool.query(`
+    ALTER TABLE feedback ADD COLUMN IF NOT EXISTS email TEXT DEFAULT '';
   `);
 
   await pool.query(`
@@ -164,14 +169,15 @@ app.get('/api/public-info', async (req, res) => {
 app.post('/api/feedback', async (req, res) => {
   if (!pool) return res.status(503).json({ error: 'Database not configured' });
   const playerName = (req.body.playerName || 'Anonymous').toString().trim().slice(0, 30) || 'Anonymous';
+  const email = (req.body.email || '').toString().trim().slice(0, 100);
   const message = (req.body.message || '').toString().trim().slice(0, 500);
 
   if (!message) return res.status(400).json({ error: 'Feedback message is required.' });
 
   try {
     await pool.query(
-      'INSERT INTO feedback (player_name, message) VALUES ($1, $2)',
-      [playerName, message]
+      'INSERT INTO feedback (player_name, email, message) VALUES ($1, $2, $3)',
+      [playerName, email, message]
     );
     res.json({ success: true });
   } catch (err) {
@@ -199,7 +205,7 @@ app.get('/api/admin/dashboard', requireAdmin, async (req, res) => {
       pool.query('SELECT COUNT(*)::int AS count FROM feedback'),
       pool.query('SELECT display_name, games_played, wins, first_seen, last_seen FROM players ORDER BY last_seen DESC LIMIT 200'),
       pool.query('SELECT id, room_code, player1_name, player2_name, player1_score, player2_score, rounds_played, last_winner, created_at, updated_at FROM matches ORDER BY updated_at DESC LIMIT 200'),
-      pool.query('SELECT id, player_name, message, created_at FROM feedback ORDER BY created_at DESC LIMIT 200'),
+      pool.query('SELECT id, player_name, email, message, created_at FROM feedback ORDER BY created_at DESC LIMIT 200'),
       pool.query("SELECT value FROM settings WHERE key = 'banner'")
     ]);
 
@@ -234,7 +240,6 @@ app.post('/api/admin/banner', requireAdmin, async (req, res) => {
        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
       [JSON.stringify(banner)]
     );
-    // Live-broadcast banner update to all connected players
     io.emit('banner_update', banner);
     res.json({ success: true, banner });
   } catch (err) {
@@ -340,7 +345,6 @@ io.on('connection', (socket) => {
     const p2 = room.players[1];
     const scores = getFormattedScores(room);
 
-    // Record players and start match entry in Neon Postgres
     upsertPlayer(p2.name);
     room.matchId = await createMatchRecord(upperCode, p1.name, p2.name);
 
