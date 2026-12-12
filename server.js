@@ -245,11 +245,24 @@ io.on('connection', (socket) => {
     if (!player) return;
 
     io.to(code).emit('receive_message', {
+      senderId: socket.id,
       sender: player.name,
       symbol: player.symbol,
       text: trimmed,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     });
+  });
+
+  socket.on('leave_room', () => {
+    const code = socket.roomCode;
+    const room = rooms[code];
+    if (!room) return;
+
+    Object.values(room.disconnectTimers).forEach(clearTimeout);
+    socket.to(code).emit('opponent_left');
+    delete rooms[code];
+    socket.leave(code);
+    socket.roomCode = null;
   });
 
   socket.on('disconnect', () => {
